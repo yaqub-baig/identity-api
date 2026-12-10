@@ -1,6 +1,8 @@
 package com.autoadda.apis.identity.entity;
 
 
+import com.autoadda.apis.identity.util.Gender;
+import com.autoadda.apis.identity.util.LanguageSpoken;
 import com.autoadda.apis.identity.util.Status;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -8,6 +10,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -63,5 +66,20 @@ public class User {
     @JoinColumn(name = "user_profile_image")
     @Builder.Default
     private List<MediaFile> profileImage = new ArrayList<>();
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gender", length = 10)
+    private Gender gender;
+
+    // ISO 3166-1 alpha-2, e.g. "AE"
+    @Column(name = "nationality", length = 2)
+    private String nationality;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_language", joinColumns = @JoinColumn(name = "user_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "language", nullable = false, length = 30)
+    @Builder.Default
+    private Set<LanguageSpoken> languagesSpoken = new HashSet<>();
 
 }

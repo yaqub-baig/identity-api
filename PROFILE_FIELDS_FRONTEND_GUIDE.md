@@ -113,25 +113,21 @@ When the user opens **Create carpool listing**:
 |---|---|---|
 | `driverGender` (OFFER only) | `profile.gender` | **No.** Show read-only with an "Edit in profile" link. It decides women-only matching. |
 | `languagesSpoken` | `profile.languagesSpoken` | No. Read-only with an "Edit in profile" link. |
-| `nationalityCountryId` | `profile.nationality` → country id (see below) | No. Read-only with an "Edit in profile" link. |
+| `nationality` | `profile.nationality` (send the ISO code as is) | No. Read-only with an "Edit in profile" link. |
 | Origin location | Default address: `area`, `city`, `emirate`, `latitude`, `longitude` | **Yes.** It's only a starting value; each trip can start somewhere else. |
 
 If a profile field is empty, show a prompt such as "Add your gender in your profile" instead of a blank
 field. Gender is especially worth asking for on OFFER listings, because seekers can filter by it.
 
-### Nationality: ISO code → vehicle-api country id
+### Nationality on carpool listings
 
-The carpool listing API still takes `nationalityCountryId` (an id from vehicle-api `GET /countries`),
-while the profile stores an ISO code. Until the listing API accepts the ISO code directly, map it on the frontend:
+Carpool listings (vehicle-api) use the **same ISO two-letter code** as the profile, so no conversion is needed:
 
-```js
-const countries = await getCountries();          // vehicle-api GET /countries
-const match = countries.find(c => c.code?.toUpperCase() === profile.nationality);
-listingRequest.nationalityCountryId = match?.id ?? null;
-```
-
-⚠️ This only works if vehicle-api country records have their `code` set to the ISO two-letter code.
-Check the country data before relying on it.
+- Create / update listing (`POST`/`PUT /carpool-listings`, and the implicit listing in carpool connections):
+  send `"nationality": "AE"`. The old `nationalityCountryId` field is **removed**.
+- Listing responses return `"nationality": "AE"` (a string), **not** a country object any more.
+- Browse filter: `GET /carpool-listings/browse?type=OFFER&nationality=AE` (replaces `nationalityCountryId=`).
+- An invalid code such as `UAE` returns **400**, same as on the profile.
 
 ### Example
 
@@ -145,7 +141,7 @@ const home = addresses.find(a => a.isDefault) ?? addresses[0];
 const form = {
   driverGender: listingType === 'OFFER' ? profile.gender : null,
   languagesSpoken: profile.languagesSpoken ?? [],
-  nationalityCountryId: toCountryId(profile.nationality),   // mapping above
+  nationality: profile.nationality ?? null,
   origin: home && {
     area: home.area, city: home.city, emirate: home.emirate,
     latitude: home.latitude, longitude: home.longitude,
@@ -158,5 +154,7 @@ const form = {
 ## 6. Keep in mind
 
 - Changing the profile does **not** update listings that already exist. Only new listings pick up the new values.
+- A vehicle that's lent or rented out can only be used in a carpool offer by its current borrower or renter.
+  See vehicle-api `docs/VEHICLE_AVAILABILITY_FRONTEND_GUIDE.md`.
 - The language list is kept in both identity-api and vehicle-api. If you see a language that one service
   accepts and the other rejects, report it to the backend team.

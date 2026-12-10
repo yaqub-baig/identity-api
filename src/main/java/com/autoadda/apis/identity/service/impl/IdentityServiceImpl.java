@@ -20,6 +20,7 @@ import com.autoadda.apis.identity.security.UserSecurityDetails;
 import com.autoadda.apis.identity.service.IdentityService;
 import com.autoadda.apis.identity.service.NotificationDispatcher;
 import com.autoadda.apis.identity.service.RefreshTokenService;
+import com.autoadda.apis.identity.util.CountryCodes;
 import com.autoadda.apis.identity.util.ERole;
 import com.autoadda.apis.identity.util.Status;
 import com.autoadda.apis.identity.validators.DataValidator;
@@ -286,17 +287,24 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     public UserResponse getUser(Integer id) {
         return userRepository.findById(id).map(user ->
-             UserResponse.builder()
-                    .id(user.getId())
-                    .name(user.getFirstName().concat(" " + user.getLastName()))
-                    .email(user.getEmail())
-                    .mobileNumber(user.getMobileNumber())
-                    .isVerified(user.getIsVerified())
-                    .profileImage(user.getProfileImage().isEmpty() ? null : user.getProfileImage().get(0))
-                    .build()
+             toUserResponse(user)
         ).orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND_WITH_ID + id));
     }
 
+
+    private static UserResponse toUserResponse(User user) {
+        return UserResponse.builder()
+                .id(user.getId())
+                .name(user.getFirstName().concat(" " + user.getLastName()))
+                .email(user.getEmail())
+                .mobileNumber(user.getMobileNumber())
+                .isVerified(user.getIsVerified())
+                .profileImage(user.getProfileImage().isEmpty() ? null : user.getProfileImage().get(0))
+                .gender(user.getGender())
+                .nationality(user.getNationality())
+                .languagesSpoken(user.getLanguagesSpoken() == null ? Set.of() : Set.copyOf(user.getLanguagesSpoken()))
+                .build();
+    }
 
     public Integer getCurrentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -365,14 +373,7 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     public UserResponse getUserDetailByPhoneNumber(String mobileNumber) {
         User user = userRepository.findByMobileNumber(mobileNumber).orElseThrow(() -> new ResourceNotFoundException("user not found with mobile number: " + mobileNumber));
-        return UserResponse.builder()
-                .id(user.getId())
-                .name(user.getFirstName().concat(" " + user.getLastName()))
-                .email(user.getEmail())
-                .mobileNumber(user.getMobileNumber())
-                .profileImage(user.getProfileImage().isEmpty() ? null : user.getProfileImage().get(0))
-                .isVerified(user.getIsVerified())
-                .build();
+        return toUserResponse(user);
     }
 
     @Override
@@ -389,6 +390,16 @@ public class IdentityServiceImpl implements IdentityService {
         if (request.getLastName() != null) {
             currentUser.setLastName(request.getLastName());
         }
+        if (request.getGender() != null) {
+            currentUser.setGender(request.getGender());
+        }
+        if (request.getNationality() != null) {
+            currentUser.setNationality(CountryCodes.normalize(request.getNationality()));
+        }
+        if (request.getLanguagesSpoken() != null) {
+            currentUser.getLanguagesSpoken().clear();
+            currentUser.getLanguagesSpoken().addAll(request.getLanguagesSpoken());
+        }
         if (request.getProfileImageId() != null) {
             MediaFile profile = mediafileRepository.findById(request.getProfileImageId()).orElseThrow(() -> new ResourceNotFoundException("image not found"));
             currentUser.getProfileImage().clear();
@@ -396,14 +407,7 @@ public class IdentityServiceImpl implements IdentityService {
         }
         User user = userRepository.save(currentUser);
 
-        UserResponse userResponse = UserResponse.builder()
-                .id(user.getId())
-                .name(user.getFirstName().concat(" " + user.getLastName()))
-                .email(user.getEmail())
-                .mobileNumber(user.getMobileNumber())
-                .isVerified(user.getIsVerified())
-                .profileImage(user.getProfileImage().isEmpty() ? null : user.getProfileImage().get(0))
-                .build();
+        UserResponse userResponse = toUserResponse(user);
 
         return GenericResponse
                 .builder()

@@ -13,7 +13,6 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/notifications")
@@ -37,14 +36,20 @@ public class PushSubscriptionController {
                 request.getUserId(), request.getRole());
 
         try {
-            // Check for duplicate subscription (now includes role)
-            Optional<PushSubscription> existing = repository.findByUserIdAndFcmTokenAndRole(
+            // Look up existing rows for this user/token/role. There may be more than one
+            // (duplicates from concurrent subscribe calls): keep the oldest, remove the rest.
+            List<PushSubscription> existing = repository.findByUserIdAndFcmTokenAndRoleOrderByIdAsc(
                     request.getUserId(), request.getFcmToken(), request.getRole());
 
             PushSubscription subscription;
-            if (existing.isPresent()) {
+            if (!existing.isEmpty()) {
+                if (existing.size() > 1) {
+                    log.warn("Removing {} duplicate subscription(s) for user: {} role: {}",
+                            existing.size() - 1, request.getUserId(), request.getRole());
+                    repository.deleteAll(existing.subList(1, existing.size()));
+                }
                 // Update existing subscription timestamp
-                subscription = existing.get();
+                subscription = existing.get(0);
                 subscription.setSubscribedAt(LocalDateTime.now());
                 subscription.setDeviceInfo(request.getDeviceInfo());
                 log.info("Updated existing subscription for user: {} role: {}",

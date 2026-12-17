@@ -72,6 +72,15 @@ public class IdentityServiceImpl implements IdentityService {
         if (!recaptchaAdaptor.verifyToken(request.getCaptchaToken())) {
             throw new BadRequestException("Captcha verification failed");
         }
+        return registerUser(request);
+    }
+
+    @Override
+    public GenericResponse registerMobileUserDetails(UserRegisterRequest request) {
+        return registerUser(request);
+    }
+
+    private GenericResponse registerUser(UserRegisterRequest request) {
         String mobileNumber = "+971" + request.getMobileNumber();
         log.info("1 " + mobileNumber);
         request.setMobileNumber(mobileNumber);

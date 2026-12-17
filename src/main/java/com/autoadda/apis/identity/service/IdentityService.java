@@ -10,6 +10,12 @@ public interface IdentityService {
 
     GenericResponse registerUserDetails(UserRegisterRequest request);
 
+    /**
+     * Registers a user from the mobile app. Skips reCAPTCHA (a web site key cannot produce
+     * tokens in a native app); the account stays unverified until the OTP is confirmed.
+     */
+    GenericResponse registerMobileUserDetails(UserRegisterRequest request);
+
     GenericResponse verifyOtp(VerifyOtpRequest request);
 
     GenericResponse signIn(SignInRequest loginRequest);

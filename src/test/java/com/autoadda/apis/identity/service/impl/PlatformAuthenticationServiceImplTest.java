@@ -321,6 +321,45 @@ class PlatformAuthenticationServiceImplTest {
     }
 
 
+    @Test
+    void registerMobileUserDetails_noCaptcha_shouldRegisterAndSendOtp() {
+        // Arrange: no captcha token, as sent by the mobile app
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "test@gmail.com" );
+        request.setPassword ( "testPassword" );
+
+        User mockUser = new User ( );
+        mockUser.setMobileNumber ( "+9710000000" );
+        mockUser.setEmail ( "test@gmail.com" );
+        User savedUser = new User ( );
+        savedUser.setId ( 1 );
+        savedUser.setMobileNumber ( "+9710000000" );
+        savedUser.setEmail ( "test@gmail.com" );
+        Role customerRole = new Role ( );
+        customerRole.setName ( ERole.CUSTOMER );
+        String otp = "123456";
+        GenericResponse ok = new GenericResponse ( "success", "200", "OTP sent successfully", null );
+
+        when ( platformDataValidator.checkUserExistsWithPhoneNumber ( "+9710000000" ) ).thenReturn ( false );
+        when ( platformObjectTransformer.tranformUserRequestToUser ( request ) ).thenReturn ( mockUser );
+        when ( passwordEncoder.encode ( "testPassword" ) ).thenReturn ( "encodedPassword" );
+        when ( roleRepository.findByName ( ERole.CUSTOMER ) ).thenReturn ( Optional.of ( customerRole ) );
+        when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( savedUser );
+        when ( platformNotificationAdaptor.generateAndStoreOtp ( "+9710000000", "test@gmail.com" ) ).thenReturn ( otp );
+        when ( platformNotificationAdaptor.sendSmsOtpMessage ( "+9710000000", otp ) ).thenReturn ( ok );
+        when ( platformNotificationAdaptor.callEmailServiceToSendOtp ( "test@gmail.com", otp ) ).thenReturn ( ok );
+
+        // Act
+        GenericResponse actualResponse = platformAuthenticationService.registerMobileUserDetails ( request );
+
+        // Assert
+        assertThat ( actualResponse.getStatus ( ) ).isEqualTo ( "success" );
+        verify ( recaptchaAdaptor, never ( ) ).verifyToken ( any ( ) );
+        verify ( userRepository ).save ( any ( User.class ) );
+        verify ( platformNotificationAdaptor ).generateAndStoreOtp ( "+9710000000", "test@gmail.com" );
+    }
+
     @Order(5)
     @Test
     void verifyOtp_success_userExists() {

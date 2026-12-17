@@ -46,6 +46,12 @@ public class IdentityController {
         return identityService.registerUserDetails(request);
     }
 
+    /** Signup for the mobile app: no reCAPTCHA, the account is verified by OTP. */
+    @PostMapping("user/mobile/signup")
+    public GenericResponse registerMobileUser(@RequestBody UserRegisterRequest request) {
+        return identityService.registerMobileUserDetails(request);
+    }
+
     @PostMapping("/user/verify-otp")
     public GenericResponse verifyOtp(@RequestBody VerifyOtpRequest request) {
         return identityService.verifyOtp(request);

@@ -11,6 +11,9 @@ import com.autoadda.apis.identity.exception.BadRequestException;
 import com.autoadda.apis.identity.exception.MemberAlreadyPresentException;
 import com.autoadda.apis.identity.exception.ResourceNotFoundException;
 import com.autoadda.apis.identity.mapper.UserMapper;
+import com.autoadda.apis.identity.otp.OtpDeliveryResult;
+import com.autoadda.apis.identity.otp.OtpDeliveryService;
+import com.autoadda.apis.identity.otp.OtpRecipient;
 import com.autoadda.apis.identity.request.*;
 import com.autoadda.apis.identity.response.AuthResponse;
 import com.autoadda.apis.identity.response.GenericResponse;
@@ -22,11 +25,13 @@ import com.autoadda.apis.identity.service.NotificationDispatcher;
 import com.autoadda.apis.identity.service.RefreshTokenService;
 import com.autoadda.apis.identity.util.CountryCodes;
 import com.autoadda.apis.identity.util.ERole;
+import com.autoadda.apis.identity.util.EmailNormalizer;
 import com.autoadda.apis.identity.util.Status;
 import com.autoadda.apis.identity.validators.DataValidator;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -55,6 +60,7 @@ public class IdentityServiceImpl implements IdentityService {
     private final DataValidator dataValidator;
     private final UserMapper userMapper;
     private final NotificationAdaptor notificationAdaptor;
+    private final OtpDeliveryService otpDeliveryService;
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -81,6 +87,7 @@ public class IdentityServiceImpl implements IdentityService {
     }
 
     private GenericResponse registerUser(UserRegisterRequest request) {
+        request.setEmailId(EmailNormalizer.normalize(request.getEmailId()));
         String mobileNumber = "+971" + request.getMobileNumber();
         log.info("1 " + mobileNumber);
         request.setMobileNumber(mobileNumber);
@@ -89,12 +96,12 @@ public class IdentityServiceImpl implements IdentityService {
         if (userExists) {
             if (!dataValidator.checkUserIsVerified(request.getMobileNumber())) {
                 log.info("3 user exist and the otp is send again to this user " + userExists);
-                return sendOtpViaSmsAndEmail(request.getMobileNumber(), request.getEmailId());
+                return sendOtp(request.getMobileNumber(), request.getEmailId());
             }
             throw new MemberAlreadyPresentException("user already exists");
         }
         // The email belongs to an account with a different mobile number
-        if (dataValidator.checkUserExistsWithEmail(request.getEmailId())) {
+        if (request.getEmailId() != null && dataValidator.checkUserExistsWithEmail(request.getEmailId())) {
             throw new MemberAlreadyPresentException("Email already registered with another account");
         }
         User user = userMapper.tranformUserRequestToUser(request);
@@ -105,10 +112,18 @@ public class IdentityServiceImpl implements IdentityService {
                 .orElseThrow(() -> new RuntimeException("Error: Role is not found."));
         roles.add(userRole);
         user.setRoles(roles);
-        user = userRepository.save(user);
+        try {
+            user = userRepository.save(user);
+        } catch (DataIntegrityViolationException e) {
+            // A concurrent signup took this email or mobile number between the checks above and the insert.
+            if (request.getEmailId() != null && dataValidator.checkUserExistsWithEmail(request.getEmailId())) {
+                throw new MemberAlreadyPresentException("Email already registered with another account");
+            }
+            throw new MemberAlreadyPresentException("user already exists");
+        }
         log.info("5 user  is save to db " + user.getId());
         log.info("User registered successfully: " + user.getMobileNumber());
-        GenericResponse otpResponse = sendOtpViaSmsAndEmail(user.getMobileNumber(), user.getEmail());
+        GenericResponse otpResponse = sendOtp(user.getMobileNumber(), user.getEmail());
         if (FAILED.equals(otpResponse.getStatus())) {
             return new GenericResponse(FAILED, "503",
                     "Registration successful but OTP delivery failed. Please use resend OTP.", null);
@@ -117,33 +132,16 @@ public class IdentityServiceImpl implements IdentityService {
     }
 
     /**
-     * Sends a single OTP to both the mobile number and email so OTP delivery doesn't
-     * depend entirely on SMS; succeeds if at least one channel gets through.
+     * Sends a new OTP through the configured channels (email first, SMS as fallback by default).
+     * Never throws because a channel failed: the caller gets a FAILED/503 response instead.
      */
-    private GenericResponse sendOtpViaSmsAndEmail(String mobileNumber, String email) {
-        String otp = notificationAdaptor.generateAndStoreOtp(mobileNumber, email);
-        boolean smsSent = false;
-        boolean emailSent = false;
-        try {
-            notificationAdaptor.sendSmsOtpMessage(mobileNumber, otp);
-            smsSent = true;
-        } catch (Exception e) {
-            log.error("Failed to send OTP via SMS to: " + mobileNumber, e);
-        }
-        if (email != null && !email.isBlank()) {
-            try {
-                notificationAdaptor.callEmailServiceToSendOtp(email, otp);
-                emailSent = true;
-            } catch (Exception e) {
-                log.error("Failed to send OTP via Email to: " + email, e);
-            }
-        }
-        if (!smsSent && !emailSent) {
+    private GenericResponse sendOtp(String mobileNumber, String email) {
+        OtpDeliveryResult result = otpDeliveryService.deliver(new OtpRecipient(mobileNumber, email));
+        if (!result.delivered()) {
             return new GenericResponse(FAILED, "503",
                     "OTP delivery failed via SMS and Email. Please try again or contact support.", null);
         }
-        String channel = smsSent && emailSent ? "SMS and Email" : smsSent ? "SMS" : "Email";
-        return new GenericResponse(SUCCESS, "200", "OTP sent successfully via " + channel + ".", null);
+        return new GenericResponse(SUCCESS, "200", "OTP sent successfully via " + result.deliveredVia() + ".", null);
     }
 
     @Override
@@ -196,6 +194,7 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     public GenericResponse signIn(SignInRequest loginRequest) {
         log.info("signIn request mobileNumber={} email={}", loginRequest.getMobileNumber(), loginRequest.getEmail());
+        loginRequest.setEmail(EmailNormalizer.normalize(loginRequest.getEmail()));
         User user = null;
         if (loginRequest.getMobileNumber() != null && !loginRequest.getMobileNumber().isEmpty()) {
             loginRequest.setMobileNumber("+971" + loginRequest.getMobileNumber());
@@ -249,13 +248,13 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     public GenericResponse resendOtp(String request) {
         String email = userRepository.findByMobileNumber(request).map(User::getEmail).orElse(null);
-        return sendOtpViaSmsAndEmail(request, email);
+        return sendOtp(request, email);
     }
 
     @Override
     public GenericResponse forgotPassword(String phoneNumber) {
         User user = dataValidator.checkUserExistWithPhoneNumber(phoneNumber).orElseThrow(() -> new ResourceNotFoundException("user not found with phone Number"));
-        GenericResponse genericResponse = sendOtpViaSmsAndEmail(user.getMobileNumber(), user.getEmail());
+        GenericResponse genericResponse = sendOtp(user.getMobileNumber(), user.getEmail());
         if (SUCCESS.equals(genericResponse.getStatus())) {
             genericResponse.setMessage("OTP sent successfully for password reset.");
         }

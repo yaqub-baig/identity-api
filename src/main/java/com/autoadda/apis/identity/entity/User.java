@@ -21,7 +21,9 @@ import java.util.Set;
 @NoArgsConstructor
 @Builder
 @Table(name = "users", indexes = {
-        @Index(name = "idx_phone", columnList = "mobile_number", unique = true)
+        @Index(name = "idx_phone", columnList = "mobile_number", unique = true),
+        // Emails are stored normalized (see EmailNormalizer); NULL means no email and may repeat.
+        @Index(name = "uk_users_email", columnList = "email", unique = true)
 })
 public class User {
     @Id

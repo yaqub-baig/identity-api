@@ -1,6 +1,9 @@
 package com.autoadda.apis.identity.service.impl;
 
 import com.autoadda.apis.identity.adopter.NotificationAdaptor;
+import com.autoadda.apis.identity.otp.OtpDeliveryResult;
+import com.autoadda.apis.identity.otp.OtpDeliveryService;
+import com.autoadda.apis.identity.otp.OtpRecipient;
 import com.autoadda.apis.identity.adopter.RecaptchaAdaptor;
 import com.autoadda.apis.identity.dao.CommunicationPreferenceRepository;
 import com.autoadda.apis.identity.dao.RoleRepository;
@@ -57,6 +60,9 @@ class PlatformAuthenticationServiceImplTest {
 
     @Mock
     private NotificationAdaptor platformNotificationAdaptor;
+
+    @Mock
+    private OtpDeliveryService otpDeliveryService;
 
     @Mock
     private UserMapper platformObjectTransformer;
@@ -134,9 +140,7 @@ class PlatformAuthenticationServiceImplTest {
         when ( passwordEncoder.encode ( "testPassword" ) ).thenReturn ( "encodedPassword" );
         when ( roleRepository.findByName ( ERole.CUSTOMER ) ).thenReturn ( Optional.of ( customerRole ) );
         when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( savedUser );
-        when ( platformNotificationAdaptor.generateAndStoreOtp ( "+9710000000", "test@gmail.com" ) ).thenReturn ( otp );
-        when ( platformNotificationAdaptor.sendSmsOtpMessage ( "+9710000000", otp ) ).thenReturn ( smsResponse );
-        when ( platformNotificationAdaptor.callEmailServiceToSendOtp ( "test@gmail.com", otp ) ).thenReturn ( emailResponse );
+        when ( otpDeliveryService.deliver ( new OtpRecipient (  "+9710000000", "test@gmail.com"  ) ) ).thenReturn ( new OtpDeliveryResult ( "Email" ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.registerUserDetails ( request );
@@ -145,7 +149,7 @@ class PlatformAuthenticationServiceImplTest {
         assertThat ( actualResponse ).isNotNull ( );
         assertThat ( actualResponse.getStatus ( ) ).isEqualTo ( "success" );
         assertThat ( actualResponse.getCode ( ) ).isEqualTo ( "200" );
-        assertThat ( actualResponse.getMessage ( ) ).isEqualTo ( "OTP sent successfully via SMS and Email." );
+        assertThat ( actualResponse.getMessage ( ) ).isEqualTo ( "OTP sent successfully via Email." );
 
         // Verify interactions
         verify ( platformDataValidator ).checkUserExistsWithPhoneNumber ( "+9710000000" );
@@ -157,9 +161,7 @@ class PlatformAuthenticationServiceImplTest {
                     user.getPassword ( ).equals ( "encodedPassword" ) &&
                     user.getRoles ( ).contains ( customerRole );
         } ) );
-        verify ( platformNotificationAdaptor ).generateAndStoreOtp ( "+9710000000", "test@gmail.com" );
-        verify ( platformNotificationAdaptor ).sendSmsOtpMessage ( "+9710000000", otp );
-        verify ( platformNotificationAdaptor ).callEmailServiceToSendOtp ( "test@gmail.com", otp );
+        verify ( otpDeliveryService ).deliver ( new OtpRecipient (  "+9710000000", "test@gmail.com"  ) );
     }
 
     @Order(2)
@@ -179,9 +181,7 @@ class PlatformAuthenticationServiceImplTest {
         when ( recaptchaAdaptor.verifyToken ( any ( ) ) ).thenReturn ( true );
         when ( platformDataValidator.checkUserExistsWithPhoneNumber ( "+9710000000" ) ).thenReturn ( true );
         when ( platformDataValidator.checkUserIsVerified ( "+9710000000" ) ).thenReturn ( false );
-        when ( platformNotificationAdaptor.generateAndStoreOtp ( "+9710000000", "test@gmail.com" ) ).thenReturn ( otp );
-        when ( platformNotificationAdaptor.sendSmsOtpMessage ( "+9710000000", otp ) ).thenReturn ( smsResponse );
-        when ( platformNotificationAdaptor.callEmailServiceToSendOtp ( "test@gmail.com", otp ) ).thenReturn ( emailResponse );
+        when ( otpDeliveryService.deliver ( new OtpRecipient (  "+9710000000", "test@gmail.com"  ) ) ).thenReturn ( new OtpDeliveryResult ( "Email" ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.registerUserDetails ( request );
@@ -190,14 +190,12 @@ class PlatformAuthenticationServiceImplTest {
         assertThat ( actualResponse ).isNotNull ( );
         assertThat ( actualResponse.getStatus ( ) ).isEqualTo ( "success" );
         assertThat ( actualResponse.getCode ( ) ).isEqualTo ( "200" );
-        assertThat ( actualResponse.getMessage ( ) ).isEqualTo ( "OTP sent successfully via SMS and Email." );
+        assertThat ( actualResponse.getMessage ( ) ).isEqualTo ( "OTP sent successfully via Email." );
 
         // Verify interactions
         verify ( platformDataValidator ).checkUserExistsWithPhoneNumber ( "+9710000000" );
         verify ( platformDataValidator ).checkUserIsVerified ( "+9710000000" );
-        verify ( platformNotificationAdaptor ).generateAndStoreOtp ( "+9710000000", "test@gmail.com" );
-        verify ( platformNotificationAdaptor ).sendSmsOtpMessage ( "+9710000000", otp );
-        verify ( platformNotificationAdaptor ).callEmailServiceToSendOtp ( "test@gmail.com", otp );
+        verify ( otpDeliveryService ).deliver ( new OtpRecipient (  "+9710000000", "test@gmail.com"  ) );
 
         // Verify that user creation methods are NOT called
         verify ( platformObjectTransformer, never ( ) ).tranformUserRequestToUser ( any ( ) );
@@ -234,7 +232,7 @@ class PlatformAuthenticationServiceImplTest {
         verify ( passwordEncoder, never ( ) ).encode ( any ( ) );
         verify ( roleRepository, never ( ) ).findByName ( any ( ) );
         verify ( userRepository, never ( ) ).save ( any ( ) );
-        verify ( platformNotificationAdaptor, never ( ) ).generateAndStoreOtp ( any ( ), any ( ) );
+        verify ( otpDeliveryService, never ( ) ).deliver ( any ( ) );
     }
 
     @Test
@@ -258,7 +256,7 @@ class PlatformAuthenticationServiceImplTest {
         // Verify that no OTP is sent and no user is created
         verify ( platformDataValidator, never ( ) ).checkUserIsVerified ( any ( ) );
         verify ( userRepository, never ( ) ).save ( any ( ) );
-        verify ( platformNotificationAdaptor, never ( ) ).generateAndStoreOtp ( any ( ), any ( ) );
+        verify ( otpDeliveryService, never ( ) ).deliver ( any ( ) );
     }
 
     @Order(4)
@@ -295,7 +293,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Verify that user save and OTP methods are NOT called
         verify ( userRepository, never ( ) ).save ( any ( ) );
-        verify ( platformNotificationAdaptor, never ( ) ).generateAndStoreOtp ( any ( ), any ( ) );
+        verify ( otpDeliveryService, never ( ) ).deliver ( any ( ) );
     }
 
     @Test
@@ -346,9 +344,7 @@ class PlatformAuthenticationServiceImplTest {
         when ( passwordEncoder.encode ( "testPassword" ) ).thenReturn ( "encodedPassword" );
         when ( roleRepository.findByName ( ERole.CUSTOMER ) ).thenReturn ( Optional.of ( customerRole ) );
         when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( savedUser );
-        when ( platformNotificationAdaptor.generateAndStoreOtp ( "+9710000000", "test@gmail.com" ) ).thenReturn ( otp );
-        when ( platformNotificationAdaptor.sendSmsOtpMessage ( "+9710000000", otp ) ).thenReturn ( ok );
-        when ( platformNotificationAdaptor.callEmailServiceToSendOtp ( "test@gmail.com", otp ) ).thenReturn ( ok );
+        when ( otpDeliveryService.deliver ( new OtpRecipient (  "+9710000000", "test@gmail.com"  ) ) ).thenReturn ( new OtpDeliveryResult ( "Email" ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.registerMobileUserDetails ( request );
@@ -357,7 +353,102 @@ class PlatformAuthenticationServiceImplTest {
         assertThat ( actualResponse.getStatus ( ) ).isEqualTo ( "success" );
         verify ( recaptchaAdaptor, never ( ) ).verifyToken ( any ( ) );
         verify ( userRepository ).save ( any ( User.class ) );
-        verify ( platformNotificationAdaptor ).generateAndStoreOtp ( "+9710000000", "test@gmail.com" );
+        verify ( otpDeliveryService ).deliver ( new OtpRecipient (  "+9710000000", "test@gmail.com"  ) );
+    }
+
+    @Test
+    void registerMobileUserDetails_allOtpChannelsFail_userStillSavedAnd503() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "test@gmail.com" );
+        request.setPassword ( "testPassword" );
+
+        User mockUser = new User ( );
+        mockUser.setMobileNumber ( "+9710000000" );
+        mockUser.setEmail ( "test@gmail.com" );
+        User savedUser = new User ( );
+        savedUser.setId ( 1 );
+        savedUser.setMobileNumber ( "+9710000000" );
+        savedUser.setEmail ( "test@gmail.com" );
+        Role customerRole = new Role ( );
+        customerRole.setName ( ERole.CUSTOMER );
+
+        when ( platformDataValidator.checkUserExistsWithPhoneNumber ( "+9710000000" ) ).thenReturn ( false );
+        when ( platformObjectTransformer.tranformUserRequestToUser ( request ) ).thenReturn ( mockUser );
+        when ( passwordEncoder.encode ( "testPassword" ) ).thenReturn ( "encodedPassword" );
+        when ( roleRepository.findByName ( ERole.CUSTOMER ) ).thenReturn ( Optional.of ( customerRole ) );
+        when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( savedUser );
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( "+9710000000", "test@gmail.com" ) ) )
+                .thenReturn ( OtpDeliveryResult.failed ( ) );
+
+        GenericResponse actualResponse = platformAuthenticationService.registerMobileUserDetails ( request );
+
+        assertThat ( actualResponse.getStatus ( ) ).isEqualTo ( "failed" );
+        assertThat ( actualResponse.getCode ( ) ).isEqualTo ( "503" );
+        assertThat ( actualResponse.getMessage ( ) )
+                .isEqualTo ( "Registration successful but OTP delivery failed. Please use resend OTP." );
+        verify ( userRepository ).save ( any ( User.class ) );
+    }
+
+    private User stubNewUserSignup(UserRegisterRequest request) {
+        User mockUser = new User ( );
+        mockUser.setMobileNumber ( "+9710000000" );
+        Role customerRole = new Role ( );
+        customerRole.setName ( ERole.CUSTOMER );
+        when ( platformDataValidator.checkUserExistsWithPhoneNumber ( "+9710000000" ) ).thenReturn ( false );
+        when ( platformObjectTransformer.tranformUserRequestToUser ( request ) ).thenReturn ( mockUser );
+        when ( passwordEncoder.encode ( any ( ) ) ).thenReturn ( "encodedPassword" );
+        when ( roleRepository.findByName ( ERole.CUSTOMER ) ).thenReturn ( Optional.of ( customerRole ) );
+        return mockUser;
+    }
+
+    @Test
+    void registerMobileUserDetails_normalizesEmailBeforeChecking() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "  Test@Gmail.COM " );
+        request.setPassword ( "testPassword" );
+        User mockUser = stubNewUserSignup ( request );
+        when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( mockUser );
+        when ( otpDeliveryService.deliver ( any ( ) ) ).thenReturn ( new OtpDeliveryResult ( "Email" ) );
+
+        platformAuthenticationService.registerMobileUserDetails ( request );
+
+        assertThat ( request.getEmailId ( ) ).isEqualTo ( "test@gmail.com" );
+        verify ( platformDataValidator ).checkUserExistsWithEmail ( "test@gmail.com" );
+    }
+
+    @Test
+    void registerMobileUserDetails_blankEmail_storedAsNullAndNotChecked() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "   " );
+        request.setPassword ( "testPassword" );
+        User mockUser = stubNewUserSignup ( request );
+        when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( mockUser );
+        when ( otpDeliveryService.deliver ( any ( ) ) ).thenReturn ( new OtpDeliveryResult ( "SMS" ) );
+
+        platformAuthenticationService.registerMobileUserDetails ( request );
+
+        assertThat ( request.getEmailId ( ) ).isNull ( );
+        verify ( platformDataValidator, never ( ) ).checkUserExistsWithEmail ( any ( ) );
+    }
+
+    @Test
+    void registerMobileUserDetails_concurrentSignupWithSameEmail_returnsEmailConflict() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "test@gmail.com" );
+        request.setPassword ( "testPassword" );
+        stubNewUserSignup ( request );
+        when ( platformDataValidator.checkUserExistsWithEmail ( "test@gmail.com" ) ).thenReturn ( false, true );
+        when ( userRepository.save ( any ( User.class ) ) )
+                .thenThrow ( new org.springframework.dao.DataIntegrityViolationException ( "Duplicate entry" ) );
+
+        assertThatThrownBy ( () -> platformAuthenticationService.registerMobileUserDetails ( request ) )
+                .isInstanceOf ( MemberAlreadyPresentException.class )
+                .hasMessage ( "Email already registered with another account" );
+        verify ( otpDeliveryService, never ( ) ).deliver ( any ( ) );
     }
 
     @Order(5)
@@ -492,8 +583,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(userRepository.findByMobileNumber(mobileNumber)).thenReturn(Optional.empty());
-        when(platformNotificationAdaptor.generateAndStoreOtp(mobileNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(mobileNumber, otp)).thenReturn(smsResponse);
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( mobileNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( "SMS" ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.resendOtp(mobileNumber);
@@ -505,9 +595,7 @@ class PlatformAuthenticationServiceImplTest {
         assertThat(actualResponse.getMessage()).isEqualTo("OTP sent successfully via SMS.");
 
         // Verify interactions
-        verify(platformNotificationAdaptor).generateAndStoreOtp(mobileNumber, null);
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(mobileNumber, otp);
-        verify(platformNotificationAdaptor, never()).callEmailServiceToSendOtp(any(), any());
+        verify ( otpDeliveryService ).deliver ( new OtpRecipient ( mobileNumber, null ) );
     }
 
     @Order(10)
@@ -519,9 +607,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(userRepository.findByMobileNumber(mobileNumber)).thenReturn(Optional.empty());
-        when(platformNotificationAdaptor.generateAndStoreOtp(mobileNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(mobileNumber, otp))
-                .thenThrow(new OtpNotSentException("SMS service temporarily unavailable."));
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( mobileNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( null ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.resendOtp(mobileNumber);
@@ -533,7 +619,6 @@ class PlatformAuthenticationServiceImplTest {
         assertThat(actualResponse.getMessage()).isEqualTo("OTP delivery failed via SMS and Email. Please try again or contact support.");
 
         // Verify interactions
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(mobileNumber, otp);
     }
 
     @Order(11)
@@ -545,9 +630,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(userRepository.findByMobileNumber(mobileNumber)).thenReturn(Optional.empty());
-        when(platformNotificationAdaptor.generateAndStoreOtp(mobileNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(mobileNumber, otp))
-                .thenThrow(new OtpNotSentException("Invalid mobile number"));
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( mobileNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( null ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.resendOtp(mobileNumber);
@@ -558,7 +641,6 @@ class PlatformAuthenticationServiceImplTest {
         assertThat(actualResponse.getCode()).isEqualTo("503");
 
         // Verify interactions
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(mobileNumber, otp);
     }
 
     @Order(12)
@@ -570,9 +652,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(userRepository.findByMobileNumber(mobileNumber)).thenReturn(Optional.empty());
-        when(platformNotificationAdaptor.generateAndStoreOtp(mobileNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(mobileNumber, otp))
-                .thenThrow(new OtpNotSentException("Invalid mobile number"));
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( mobileNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( null ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.resendOtp(mobileNumber);
@@ -583,7 +663,6 @@ class PlatformAuthenticationServiceImplTest {
         assertThat(actualResponse.getCode()).isEqualTo("503");
 
         // Verify interactions
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(mobileNumber, otp);
     }
 
     @Order(13)
@@ -596,8 +675,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(userRepository.findByMobileNumber(mobileNumber)).thenReturn(Optional.empty());
-        when(platformNotificationAdaptor.generateAndStoreOtp(mobileNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(mobileNumber, otp)).thenReturn(smsResponse);
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( mobileNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( "SMS" ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.resendOtp(mobileNumber);
@@ -609,7 +687,6 @@ class PlatformAuthenticationServiceImplTest {
         assertThat(actualResponse.getMessage()).isEqualTo("OTP sent successfully via SMS.");
 
         // Verify interactions
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(mobileNumber, otp);
     }
 
     @Order(14)
@@ -910,8 +987,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(platformDataValidator.checkUserExistWithPhoneNumber(phoneNumber)).thenReturn(Optional.of(mockUser));
-        when(platformNotificationAdaptor.generateAndStoreOtp(phoneNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(phoneNumber, otp)).thenReturn(smsResponse);
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( phoneNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( "SMS" ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.forgotPassword(phoneNumber);
@@ -924,7 +1000,6 @@ class PlatformAuthenticationServiceImplTest {
 
         // Verify interactions
         verify(platformDataValidator).checkUserExistWithPhoneNumber(phoneNumber);
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(phoneNumber, otp);
     }
 
     @Order(24)
@@ -943,7 +1018,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Verify interactions
         verify(platformDataValidator).checkUserExistWithPhoneNumber(phoneNumber);
-        verify(platformNotificationAdaptor, never()).generateAndStoreOtp(any(), any());
+        verify ( otpDeliveryService, never ( ) ).deliver ( any ( ) );
     }
 
     @Order(25)
@@ -959,9 +1034,7 @@ class PlatformAuthenticationServiceImplTest {
 
         // Mock behaviors
         when(platformDataValidator.checkUserExistWithPhoneNumber(phoneNumber)).thenReturn(Optional.of(mockUser));
-        when(platformNotificationAdaptor.generateAndStoreOtp(phoneNumber, null)).thenReturn(otp);
-        when(platformNotificationAdaptor.sendSmsOtpMessage(phoneNumber, otp))
-                .thenThrow(new OtpNotSentException("SMS service temporarily unavailable."));
+        when ( otpDeliveryService.deliver ( new OtpRecipient ( phoneNumber, null ) ) ).thenReturn ( new OtpDeliveryResult ( null ) );
 
         // Act
         GenericResponse actualResponse = platformAuthenticationService.forgotPassword(phoneNumber);
@@ -974,7 +1047,6 @@ class PlatformAuthenticationServiceImplTest {
 
         // Verify interactions
         verify(platformDataValidator).checkUserExistWithPhoneNumber(phoneNumber);
-        verify(platformNotificationAdaptor).sendSmsOtpMessage(phoneNumber, otp);
     }
 
 // ================ VERIFY RESET PASSWORD OTP TEST CASES ================

@@ -25,11 +25,13 @@ import com.autoadda.apis.identity.service.NotificationDispatcher;
 import com.autoadda.apis.identity.service.RefreshTokenService;
 import com.autoadda.apis.identity.util.CountryCodes;
 import com.autoadda.apis.identity.util.ERole;
+import com.autoadda.apis.identity.util.EmailNormalizer;
 import com.autoadda.apis.identity.util.Status;
 import com.autoadda.apis.identity.validators.DataValidator;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -85,6 +87,7 @@ public class IdentityServiceImpl implements IdentityService {
     }
 
     private GenericResponse registerUser(UserRegisterRequest request) {
+        request.setEmailId(EmailNormalizer.normalize(request.getEmailId()));
         String mobileNumber = "+971" + request.getMobileNumber();
         log.info("1 " + mobileNumber);
         request.setMobileNumber(mobileNumber);
@@ -98,7 +101,7 @@ public class IdentityServiceImpl implements IdentityService {
             throw new MemberAlreadyPresentException("user already exists");
         }
         // The email belongs to an account with a different mobile number
-        if (dataValidator.checkUserExistsWithEmail(request.getEmailId())) {
+        if (request.getEmailId() != null && dataValidator.checkUserExistsWithEmail(request.getEmailId())) {
             throw new MemberAlreadyPresentException("Email already registered with another account");
         }
         User user = userMapper.tranformUserRequestToUser(request);
@@ -109,7 +112,15 @@ public class IdentityServiceImpl implements IdentityService {
                 .orElseThrow(() -> new RuntimeException("Error: Role is not found."));
         roles.add(userRole);
         user.setRoles(roles);
-        user = userRepository.save(user);
+        try {
+            user = userRepository.save(user);
+        } catch (DataIntegrityViolationException e) {
+            // A concurrent signup took this email or mobile number between the checks above and the insert.
+            if (request.getEmailId() != null && dataValidator.checkUserExistsWithEmail(request.getEmailId())) {
+                throw new MemberAlreadyPresentException("Email already registered with another account");
+            }
+            throw new MemberAlreadyPresentException("user already exists");
+        }
         log.info("5 user  is save to db " + user.getId());
         log.info("User registered successfully: " + user.getMobileNumber());
         GenericResponse otpResponse = sendOtp(user.getMobileNumber(), user.getEmail());
@@ -183,6 +194,7 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     public GenericResponse signIn(SignInRequest loginRequest) {
         log.info("signIn request mobileNumber={} email={}", loginRequest.getMobileNumber(), loginRequest.getEmail());
+        loginRequest.setEmail(EmailNormalizer.normalize(loginRequest.getEmail()));
         User user = null;
         if (loginRequest.getMobileNumber() != null && !loginRequest.getMobileNumber().isEmpty()) {
             loginRequest.setMobileNumber("+971" + loginRequest.getMobileNumber());

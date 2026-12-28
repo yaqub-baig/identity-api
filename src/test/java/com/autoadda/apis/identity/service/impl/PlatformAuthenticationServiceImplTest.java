@@ -390,6 +390,67 @@ class PlatformAuthenticationServiceImplTest {
         verify ( userRepository ).save ( any ( User.class ) );
     }
 
+    private User stubNewUserSignup(UserRegisterRequest request) {
+        User mockUser = new User ( );
+        mockUser.setMobileNumber ( "+9710000000" );
+        Role customerRole = new Role ( );
+        customerRole.setName ( ERole.CUSTOMER );
+        when ( platformDataValidator.checkUserExistsWithPhoneNumber ( "+9710000000" ) ).thenReturn ( false );
+        when ( platformObjectTransformer.tranformUserRequestToUser ( request ) ).thenReturn ( mockUser );
+        when ( passwordEncoder.encode ( any ( ) ) ).thenReturn ( "encodedPassword" );
+        when ( roleRepository.findByName ( ERole.CUSTOMER ) ).thenReturn ( Optional.of ( customerRole ) );
+        return mockUser;
+    }
+
+    @Test
+    void registerMobileUserDetails_normalizesEmailBeforeChecking() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "  Test@Gmail.COM " );
+        request.setPassword ( "testPassword" );
+        User mockUser = stubNewUserSignup ( request );
+        when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( mockUser );
+        when ( otpDeliveryService.deliver ( any ( ) ) ).thenReturn ( new OtpDeliveryResult ( "Email" ) );
+
+        platformAuthenticationService.registerMobileUserDetails ( request );
+
+        assertThat ( request.getEmailId ( ) ).isEqualTo ( "test@gmail.com" );
+        verify ( platformDataValidator ).checkUserExistsWithEmail ( "test@gmail.com" );
+    }
+
+    @Test
+    void registerMobileUserDetails_blankEmail_storedAsNullAndNotChecked() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "   " );
+        request.setPassword ( "testPassword" );
+        User mockUser = stubNewUserSignup ( request );
+        when ( userRepository.save ( any ( User.class ) ) ).thenReturn ( mockUser );
+        when ( otpDeliveryService.deliver ( any ( ) ) ).thenReturn ( new OtpDeliveryResult ( "SMS" ) );
+
+        platformAuthenticationService.registerMobileUserDetails ( request );
+
+        assertThat ( request.getEmailId ( ) ).isNull ( );
+        verify ( platformDataValidator, never ( ) ).checkUserExistsWithEmail ( any ( ) );
+    }
+
+    @Test
+    void registerMobileUserDetails_concurrentSignupWithSameEmail_returnsEmailConflict() {
+        UserRegisterRequest request = new UserRegisterRequest ( );
+        request.setMobileNumber ( "0000000" );
+        request.setEmailId ( "test@gmail.com" );
+        request.setPassword ( "testPassword" );
+        stubNewUserSignup ( request );
+        when ( platformDataValidator.checkUserExistsWithEmail ( "test@gmail.com" ) ).thenReturn ( false, true );
+        when ( userRepository.save ( any ( User.class ) ) )
+                .thenThrow ( new org.springframework.dao.DataIntegrityViolationException ( "Duplicate entry" ) );
+
+        assertThatThrownBy ( () -> platformAuthenticationService.registerMobileUserDetails ( request ) )
+                .isInstanceOf ( MemberAlreadyPresentException.class )
+                .hasMessage ( "Email already registered with another account" );
+        verify ( otpDeliveryService, never ( ) ).deliver ( any ( ) );
+    }
+
     @Order(5)
     @Test
     void verifyOtp_success_userExists() {

@@ -11,6 +11,9 @@ import com.autoadda.apis.identity.exception.BadRequestException;
 import com.autoadda.apis.identity.exception.MemberAlreadyPresentException;
 import com.autoadda.apis.identity.exception.ResourceNotFoundException;
 import com.autoadda.apis.identity.mapper.UserMapper;
+import com.autoadda.apis.identity.otp.OtpDeliveryResult;
+import com.autoadda.apis.identity.otp.OtpDeliveryService;
+import com.autoadda.apis.identity.otp.OtpRecipient;
 import com.autoadda.apis.identity.request.*;
 import com.autoadda.apis.identity.response.AuthResponse;
 import com.autoadda.apis.identity.response.GenericResponse;
@@ -55,6 +58,7 @@ public class IdentityServiceImpl implements IdentityService {
     private final DataValidator dataValidator;
     private final UserMapper userMapper;
     private final NotificationAdaptor notificationAdaptor;
+    private final OtpDeliveryService otpDeliveryService;
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -89,7 +93,7 @@ public class IdentityServiceImpl implements IdentityService {
         if (userExists) {
             if (!dataValidator.checkUserIsVerified(request.getMobileNumber())) {
                 log.info("3 user exist and the otp is send again to this user " + userExists);
-                return sendOtpViaSmsAndEmail(request.getMobileNumber(), request.getEmailId());
+                return sendOtp(request.getMobileNumber(), request.getEmailId());
             }
             throw new MemberAlreadyPresentException("user already exists");
         }
@@ -108,7 +112,7 @@ public class IdentityServiceImpl implements IdentityService {
         user = userRepository.save(user);
         log.info("5 user  is save to db " + user.getId());
         log.info("User registered successfully: " + user.getMobileNumber());
-        GenericResponse otpResponse = sendOtpViaSmsAndEmail(user.getMobileNumber(), user.getEmail());
+        GenericResponse otpResponse = sendOtp(user.getMobileNumber(), user.getEmail());
         if (FAILED.equals(otpResponse.getStatus())) {
             return new GenericResponse(FAILED, "503",
                     "Registration successful but OTP delivery failed. Please use resend OTP.", null);
@@ -117,33 +121,16 @@ public class IdentityServiceImpl implements IdentityService {
     }
 
     /**
-     * Sends a single OTP to both the mobile number and email so OTP delivery doesn't
-     * depend entirely on SMS; succeeds if at least one channel gets through.
+     * Sends a new OTP through the configured channels (email first, SMS as fallback by default).
+     * Never throws because a channel failed: the caller gets a FAILED/503 response instead.
      */
-    private GenericResponse sendOtpViaSmsAndEmail(String mobileNumber, String email) {
-        String otp = notificationAdaptor.generateAndStoreOtp(mobileNumber, email);
-        boolean smsSent = false;
-        boolean emailSent = false;
-        try {
-            notificationAdaptor.sendSmsOtpMessage(mobileNumber, otp);
-            smsSent = true;
-        } catch (Exception e) {
-            log.error("Failed to send OTP via SMS to: " + mobileNumber, e);
-        }
-        if (email != null && !email.isBlank()) {
-            try {
-                notificationAdaptor.callEmailServiceToSendOtp(email, otp);
-                emailSent = true;
-            } catch (Exception e) {
-                log.error("Failed to send OTP via Email to: " + email, e);
-            }
-        }
-        if (!smsSent && !emailSent) {
+    private GenericResponse sendOtp(String mobileNumber, String email) {
+        OtpDeliveryResult result = otpDeliveryService.deliver(new OtpRecipient(mobileNumber, email));
+        if (!result.delivered()) {
             return new GenericResponse(FAILED, "503",
                     "OTP delivery failed via SMS and Email. Please try again or contact support.", null);
         }
-        String channel = smsSent && emailSent ? "SMS and Email" : smsSent ? "SMS" : "Email";
-        return new GenericResponse(SUCCESS, "200", "OTP sent successfully via " + channel + ".", null);
+        return new GenericResponse(SUCCESS, "200", "OTP sent successfully via " + result.deliveredVia() + ".", null);
     }
 
     @Override
@@ -249,13 +236,13 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     public GenericResponse resendOtp(String request) {
         String email = userRepository.findByMobileNumber(request).map(User::getEmail).orElse(null);
-        return sendOtpViaSmsAndEmail(request, email);
+        return sendOtp(request, email);
     }
 
     @Override
     public GenericResponse forgotPassword(String phoneNumber) {
         User user = dataValidator.checkUserExistWithPhoneNumber(phoneNumber).orElseThrow(() -> new ResourceNotFoundException("user not found with phone Number"));
-        GenericResponse genericResponse = sendOtpViaSmsAndEmail(user.getMobileNumber(), user.getEmail());
+        GenericResponse genericResponse = sendOtp(user.getMobileNumber(), user.getEmail());
         if (SUCCESS.equals(genericResponse.getStatus())) {
             genericResponse.setMessage("OTP sent successfully for password reset.");
         }

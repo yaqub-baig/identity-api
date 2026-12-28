@@ -2,6 +2,7 @@ package com.autoadda.apis.identity.adopter;
 
 import com.autoadda.apis.identity.exception.OtpNotSentException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -30,6 +31,7 @@ public class SmartVisionSmsClient {
     private final String apiKey;
     private final String senderId;
 
+    @Autowired
     public SmartVisionSmsClient(@Value("${notification.service.sms.api.url}") String apiUrl,
                                 @Value("${notification.service.sms.api.key}") String apiKey,
                                 @Value("${notification.service.sms.sender.id}") String senderId,
@@ -38,6 +40,7 @@ public class SmartVisionSmsClient {
         this(buildRestTemplate(connectTimeoutMs, readTimeoutMs), apiUrl, apiKey, senderId);
     }
 
+    /** For tests only; Spring uses the {@link Autowired} constructor. */
     SmartVisionSmsClient(RestTemplate restTemplate, String apiUrl, String apiKey, String senderId) {
         this.restTemplate = restTemplate;
         this.apiUrl = apiUrl;
